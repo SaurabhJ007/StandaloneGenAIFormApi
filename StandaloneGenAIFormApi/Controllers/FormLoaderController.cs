@@ -41,7 +41,7 @@ namespace StandaloneGenAIFormApi.Controllers
                 // Collect all normalized placeholders for common header/footer
                 if (llmResult.normalizedPlaceholders != null)
                 {
-                    foreach (var ph in llmResult.normalizedPlaceholders)
+                    foreach (var ph in llmResult.normalizedPlaceholders.Keys)
                         allNormalizedPlaceholders.Add(ph);
                 }
                 forms.Add(form);

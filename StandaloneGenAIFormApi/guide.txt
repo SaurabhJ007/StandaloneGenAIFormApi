@@ -1,0 +1,113 @@
+Duck Creek–Style Document Splitting Solution
+============================================
+
+Guide Manual
+------------
+
+1. Overview
+-----------
+This solution processes an Excel file containing form metadata and multiple Word (.docx) forms. It deterministically splits each form into header, footer, and body, normalizes placeholders using an LLM, and applies category-based or common headers/footers, all while preserving OpenXML structure and formatting.
+
+2. Prerequisites
+----------------
+- .NET 8 SDK installed
+- ExcelDataReader and OpenXML SDK NuGet packages installed
+- Access to a Large Language Model (LLM) API endpoint and API key
+
+3. How It Works
+---------------
+- Excel Input: Upload an Excel file (.xls or .xlsx) with at least these columns:
+  - Category (optional)
+  - Form Path (required, path to each .docx form)
+  - Extra columns are ignored.
+- Word Form Processing: Each form is loaded using OpenXML. Header, footer, and body are extracted as plain text and XML.
+- LLM Integration: The LLM is called for each form with a strict system and user prompt. The LLM:
+  - Normalizes all placeholder variants (e.g., “PN”, “PolicyNo”, “Policy Number” ? “PolicyNumber”)
+  - Classifies header/footer as “PLACEHOLDER” or “REAL”
+  - Indicates if the body requires modification
+  - Returns a strict JSON response
+- Header/Footer Application:
+  - If Category is present, forms are grouped and assigned category-specific headers/footers.
+  - If Category is missing, a single common header/footer is generated and applied to all forms.
+  - If a form’s header/footer is classified as “PLACEHOLDER”, it is replaced with the generated one.
+  - If classified as “REAL”, it is preserved.
+
+4. API Usage
+------------
+Endpoint: POST /api/forms/load-excel
+
+Request:
+- multipart/form-data with an IFormFile named file (the Excel file).
+
+Response:
+- JSON with:
+  - List of normalized placeholders
+  - Common header/footer XML
+  - Per-form header/footer classification and XML
+
+5. LLM Configuration
+--------------------
+- Set your LLM endpoint and API key in LlmSemanticService.cs:
+  new LlmSemanticService("YOUR_LLM_ENDPOINT", "YOUR_API_KEY")
+- The system and user prompts are hardcoded for safety and repeatability.
+
+6. Extending/Customizing
+------------------------
+- To add more placeholder normalization logic, update the LLM prompt or post-process the LLM’s output.
+- To support new business concepts, update the prompt examples.
+- To change output format, update the response model and controller.
+
+7. Troubleshooting
+------------------
+- Build errors: Ensure all NuGet dependencies are restored and .NET 8 is installed.
+- LLM errors: Check your API key, endpoint, and network connectivity.
+- Excel issues: Ensure the sheet is named “FormsList” and contains the required columns.
+
+8. Security & Best Practices
+---------------------------
+- Never expose your LLM API key in public code.
+- The LLM is strictly advisory—no document content is generated or rewritten by the LLM.
+- All document manipulation is deterministic and OpenXML-based.
+
+9. Example LLM Prompt
+---------------------
+System Prompt:
+You are an enterprise document analysis assistant used in a Duck Creek–style form processing system. Your role is strictly limited to semantic analysis and classification. You must NOT generate, rewrite, or modify document content. You must NOT suggest formatting, Word structure, or OpenXML changes. You must only classify text and normalize placeholder meanings. All outputs must follow the provided JSON schema exactly.
+
+User Prompt:
+You are given extracted plain text from the header, footer, and body of a Word insurance form. The document may contain placeholders instead of real values. The placeholders may appear in different synonymous formats (e.g., "PN", "PolicyNo", "Policy Number"), but they represent the same business concept.
+
+Your task is to analyze the text semantically and answer the following:
+1. Determine whether the header content is a placeholder header or a real finalized header.
+2. Determine whether the footer content is a placeholder footer or a real finalized footer.
+3. Determine whether the body content requires modification when a common or category?level header/footer is applied.
+4. Identify and normalize any placeholder terms found, grouping synonymous placeholders under a single canonical meaning (for example: "PN", "PolicyNo", "PolicyNumber" ? "PolicyNumber").
+
+Rules:
+- Do NOT generate or rewrite any document content.
+- Do NOT assume real values exist; all inputs contain placeholders only.
+- Base decisions purely on semantic meaning, not exact word matching.
+- If content is generic, instructional, or clearly incomplete, classify it as a placeholder.
+
+Input:
+Header Text:
+{HEADER_TEXT}
+Footer Text:
+{FOOTER_TEXT}
+Body Text:
+{BODY_TEXT}
+
+Required JSON Response:
+{
+  "headerType": "PLACEHOLDER | REAL",
+  "footerType": "PLACEHOLDER | REAL",
+  "bodyRequiresModification": true | false,
+  "normalizedPlaceholders": {
+    "PolicyNumber": ["PN", "PolicyNo", "Policy Number"],
+    "EffectiveDate": ["EffDate", "Effective Dt"]
+  }
+}
+
+10. Support
+-----------
+For further help, contact your development team or refer to the project’s README.
