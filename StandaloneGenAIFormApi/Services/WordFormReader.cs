@@ -8,26 +8,28 @@ namespace StandaloneGenAIFormApi.Services
 {
     public class WordFormReader
     {
-        public FormContent Read(string path)
+        public FormContent Read(string path, string? category = null)
         {
             if (!File.Exists(path))
                 throw new FileNotFoundException($"Form not found: {path}");
 
             using var doc = WordprocessingDocument.Open(path, false);
+            var mainPart = doc.MainDocumentPart!;
+
+            var headerPart = mainPart.HeaderParts.FirstOrDefault();
+            var footerPart = mainPart.FooterParts.FirstOrDefault();
+            var body = mainPart.Document.Body;
 
             return new FormContent
             {
+                Category = category,
                 FormPath = path,
-                HeaderText = doc.MainDocumentPart!
-                    .HeaderParts.FirstOrDefault()
-                    ?.Header?.InnerText ?? "",
-
-                FooterText = doc.MainDocumentPart!
-                    .FooterParts.FirstOrDefault()
-                    ?.Footer?.InnerText ?? "",
-
-                BodyText = doc.MainDocumentPart!
-                    .Document.Body.InnerText ?? ""
+                HeaderText = headerPart?.Header?.InnerText ?? "",
+                FooterText = footerPart?.Footer?.InnerText ?? "",
+                BodyText = body?.InnerText ?? "",
+                HeaderXml = headerPart?.Header?.OuterXml,
+                FooterXml = footerPart?.Footer?.OuterXml,
+                BodyXml = body?.OuterXml
             };
         }
     }
