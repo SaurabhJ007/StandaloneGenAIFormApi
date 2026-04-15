@@ -28,7 +28,9 @@ namespace StandaloneGenAIFormApi.Controllers
 
 
             var forms = new List<FormContent>();
-            var allNormalizedPlaceholders = new HashSet<string>();
+
+            // Collect normalized placeholders per category (use sentinel for missing category)
+            var placeholdersByCategory = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
             // First pass: LLM normalization and classification
             foreach (var (category, formPath) in categoryAndFormPaths)
@@ -38,31 +40,64 @@ namespace StandaloneGenAIFormApi.Controllers
                     form.HeaderText, form.FooterText, form.BodyText);
                 form.HeaderType = llmResult.headerType;
                 form.FooterType = llmResult.footerType;
-                // Collect all normalized placeholders for common header/footer
+
+                var categoryKey = string.IsNullOrWhiteSpace(category) ? "__NO_CATEGORY__" : category!;
+                if (!placeholdersByCategory.TryGetValue(categoryKey, out var set))
+                {
+                    set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    placeholdersByCategory[categoryKey] = set;
+                }
+
                 if (llmResult.normalizedPlaceholders != null)
                 {
                     foreach (var ph in llmResult.normalizedPlaceholders.Keys)
-                        allNormalizedPlaceholders.Add(ph);
+                        set.Add(ph);
                 }
+
                 forms.Add(form);
             }
 
-            // Build a common header/footer with all normalized placeholders
+            // Build headers/footers per category
+            var headerByCategory = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var footerByCategory = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in placeholdersByCategory)
+            {
+                var header = HeaderFooterBuilder.BuildHeader(kv.Value);
+                var footer = HeaderFooterBuilder.BuildFooter(kv.Value);
+                headerByCategory[kv.Key] = header.OuterXml;
+                footerByCategory[kv.Key] = footer.OuterXml;
+            }
+
+            // Also produce a union/common header/footer for response (union of all placeholders)
+            var allNormalizedPlaceholders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var hs in placeholdersByCategory.Values)
+                foreach (var ph in hs)
+                    allNormalizedPlaceholders.Add(ph);
+
             var commonHeader = HeaderFooterBuilder.BuildHeader(allNormalizedPlaceholders);
             var commonFooter = HeaderFooterBuilder.BuildFooter(allNormalizedPlaceholders);
 
-            // Deterministically apply header/footer if classified as placeholder
+            // Deterministically apply header/footer per form based on its category (fallback to __NO_CATEGORY__)
             foreach (var form in forms)
             {
-                if (form.HeaderType == "placeholder")
+                var key = string.IsNullOrWhiteSpace(form.Category) ? "__NO_CATEGORY__" : form.Category!;
+
+                headerByCategory.TryGetValue(key, out var headerXml);
+                footerByCategory.TryGetValue(key, out var footerXml);
+
+                // fallback to overall no-category group if specific group not present
+                if (headerXml == null && headerByCategory.TryGetValue("__NO_CATEGORY__", out var overallHeader))
+                    headerXml = overallHeader;
+                if (footerXml == null && footerByCategory.TryGetValue("__NO_CATEGORY__", out var overallFooter))
+                    footerXml = overallFooter;
+
+                if (!string.IsNullOrEmpty(headerXml) && string.Equals(form.HeaderType, "placeholder", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Overwrite header XML with generated common header
-                    form.HeaderXml = commonHeader.OuterXml;
+                    form.HeaderXml = headerXml;
                 }
-                // else: keep original
-                if (form.FooterType == "placeholder")
+                if (!string.IsNullOrEmpty(footerXml) && string.Equals(form.FooterType, "placeholder", StringComparison.OrdinalIgnoreCase))
                 {
-                    form.FooterXml = commonFooter.OuterXml;
+                    form.FooterXml = footerXml;
                 }
             }
 
