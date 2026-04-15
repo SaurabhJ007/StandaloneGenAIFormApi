@@ -1,0 +1,11 @@
+body { font-family: Arial, Helvetica, sans-serif; background:#f3f4f6; margin:0; }
+.app { max-width:800px; margin:36px auto; background:white; border-radius:8px; box-shadow:0 4px 14px rgba(0,0,0,0.08); overflow:hidden }
+header { background:#0f172a; color:white; padding:12px 16px; font-weight:600 }
+main#chat { padding:16px; min-height:240px; max-height:60vh; overflow:auto }
+.message { margin-bottom:12px }
+.message.system { color:#374151 }
+.message.user { text-align:right }
+.message pre { background:#111827; color:#e6f1ff; display:inline-block; padding:8px 10px; border-radius:6px }
+form#uploadForm { display:flex; gap:8px; padding:12px; border-top:1px solid #eee }
+input[type=file] { flex:1 }
+button { background:#0ea5a4; color:white; border:0; padding:8px 14px; border-radius:6px }
