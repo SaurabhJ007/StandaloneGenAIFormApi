@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
 using StandaloneGenAIFormApi.Services;
 using StandaloneGenAIFormApi.Models;
 
@@ -86,6 +87,94 @@ namespace StandaloneGenAIFormApi.Controllers
             };
 
             return Ok(result);
+        }
+        
+        [HttpPost("load-excel-sse")]
+        public async Task LoadExcelSse(IFormFile file)
+        {
+            Response.ContentType = "text/event-stream";
+            if (file == null || file.Length == 0)
+            {
+                await Response.WriteAsync("event: error\ndata: Excel file missing\n\n");
+                await Response.Body.FlushAsync();
+                return;
+            }
+
+            await Response.WriteAsync("event: progress\ndata: Reading Excel...\n\n");
+            await Response.Body.FlushAsync();
+
+            using var stream = file.OpenReadStream();
+            List<(string? Category, string FormPath)> categoryAndFormPaths;
+            try
+            {
+                categoryAndFormPaths = _excelReader.ReadCategoryAndFormPaths(stream);
+            }
+            catch (Exception ex)
+            {
+                await Response.WriteAsync($"event: error\ndata: {ex.Message}\n\n");
+                await Response.Body.FlushAsync();
+                return;
+            }
+
+            var forms = new List<FormContent>();
+            var allNormalizedPlaceholders = new HashSet<string>();
+
+            int total = categoryAndFormPaths.Count;
+            int current = 0;
+            foreach (var (category, formPath) in categoryAndFormPaths)
+            {
+                current++;
+                await Response.WriteAsync($"event: progress\ndata: Processing form {current} of {total}: {formPath}\n\n");
+                await Response.Body.FlushAsync();
+                var form = _wordReader.Read(formPath, category);
+                await Response.WriteAsync($"event: progress\ndata: Calling LLM for form {formPath}\n\n");
+                await Response.Body.FlushAsync();
+                var llmResult = await _llmService.ClassifyHeaderFooterAndBodyAsync(
+                    form.HeaderText, form.FooterText, form.BodyText);
+                form.HeaderType = llmResult.headerType;
+                form.FooterType = llmResult.footerType;
+                if (llmResult.normalizedPlaceholders != null)
+                {
+                    foreach (var ph in llmResult.normalizedPlaceholders.Keys)
+                        allNormalizedPlaceholders.Add(ph);
+                }
+                forms.Add(form);
+            }
+
+            await Response.WriteAsync("event: progress\ndata: Building common header/footer...\n\n");
+            await Response.Body.FlushAsync();
+            var commonHeader = HeaderFooterBuilder.BuildHeader(allNormalizedPlaceholders);
+            var commonFooter = HeaderFooterBuilder.BuildFooter(allNormalizedPlaceholders);
+
+            foreach (var form in forms)
+            {
+                if (form.HeaderType == "placeholder")
+                {
+                    form.HeaderXml = commonHeader.OuterXml;
+                }
+                if (form.FooterType == "placeholder")
+                {
+                    form.FooterXml = commonFooter.OuterXml;
+                }
+            }
+
+            // Output the final result as a JSON event
+            var result = new {
+                Placeholders = allNormalizedPlaceholders.ToList(),
+                CommonHeaderXml = commonHeader.OuterXml,
+                CommonFooterXml = commonFooter.OuterXml,
+                Forms = forms.Select(f => new {
+                    f.FormPath,
+                    f.Category,
+                    f.HeaderType,
+                    f.FooterType,
+                    f.HeaderXml,
+                    f.FooterXml
+                })
+            };
+            var json = System.Text.Json.JsonSerializer.Serialize(result);
+            await Response.WriteAsync($"event: result\ndata: {json}\n\n");
+            await Response.Body.FlushAsync();
         }
     }
 }
