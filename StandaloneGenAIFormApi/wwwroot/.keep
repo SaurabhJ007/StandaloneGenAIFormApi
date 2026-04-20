@@ -1,0 +1,4 @@
+private readonly LlmSemanticService _llmService = new(
+    "https://quasarmarket.coforge.com/qag/llmrouter-api/v2/chat/completions",
+    "c9e3354a-1a36-4114-9471-2d7b25b57995"
+);

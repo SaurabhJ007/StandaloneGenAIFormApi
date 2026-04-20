@@ -1,0 +1,7 @@
+﻿{
+  "LLM": {
+    "Endpoint": "https://quasarmarket.coforge.com/qag/llmrouter-api/v3/chat/completions",
+    "ApiKey": "DEV-KEY-HERE",
+    "Model": "gpt-5"
+  }
+}
